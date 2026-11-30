@@ -106,7 +106,15 @@
     }
     checkReader();
     setInterval(checkReader, 5000);
-    window.addEventListener('pageshow', function (e) {
+
+    // Reload the page every 10 minutes while nobody is using it, so its security token
+    // never goes stale (a stale token gives "419 Page Expired" when a card is entered).
+    setInterval(function () {
+        var input = document.getElementById('cardnumber-input');
+        if (!submitting && (!input || input.value === '')) {
+            window.location.reload();
+        }
+    }, 10 * 60 * 1000);    window.addEventListener('pageshow', function (e) {
         if (e.persisted) {
             document.getElementById('loading').style.display = 'none';
             submitting = false;

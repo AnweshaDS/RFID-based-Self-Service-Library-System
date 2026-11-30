@@ -19,6 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'role' => \App\Http\Middleware\EnsureUserHasRole::class,
             'permission' => \App\Http\Middleware\EnsureUserHasPermission::class,
         ]);
+
+        // Koha calls these OAuth routes directly, so they cannot carry a CSRF token.
+        // Do not remove them: the SSO login with Koha depends on them.
         $middleware->validateCsrfTokens(except: [
             'oauth/token',
             'oauth/introspect',
