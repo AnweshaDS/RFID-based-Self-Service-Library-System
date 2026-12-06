@@ -1,6 +1,6 @@
 <x-guest-layout>
     <h1 class="font-display text-3xl text-ink-navy">Welcome back</h1>
-    <p class="mt-2 text-sm text-slate">Staff sign-in for the KUET Library system.</p>
+    <p class="mt-2 text-sm text-slate">Staff sign-in for KUET SmartLib.</p>
 
     <x-auth-session-status class="mt-6" :status="session('status')" />
     @if (session('koha_logout_url'))

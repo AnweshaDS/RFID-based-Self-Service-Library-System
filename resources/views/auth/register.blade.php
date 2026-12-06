@@ -1,6 +1,6 @@
 <x-guest-layout>
     <h1 class="font-display text-3xl text-ink-navy">Create your account</h1>
-    <p class="mt-2 text-sm text-slate">Register for the KUET Library system.</p>
+    <p class="mt-2 text-sm text-slate">Register for KUET SmartLib.</p>
 
     <a href="{{ route('auth.google.redirect') }}"
        class="mt-6 flex w-full items-center justify-center gap-3 rounded-lg border border-slate/30 bg-white px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-catalog-teal hover:text-catalog-teal">
