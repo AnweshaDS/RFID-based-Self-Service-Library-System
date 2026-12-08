@@ -145,16 +145,11 @@
                     );
                 @endphp
                 @forelse ($returnable as $book)
-                    <div class="kiosk-row">
+                      <div class="kiosk-row">
                         <div class="kiosk-row-main">
                             <div class="kiosk-row-title">{{ $book['title'] }}</div>
                             <div class="kiosk-row-meta">Barcode: {{ $book['barcode'] }}</div>
                         </div>
-                        <form method="POST" action="{{ route('kiosk.return.lookup') }}">
-                            @csrf
-                            <input type="hidden" name="barcode" value="{{ $book['barcode'] }}">
-                            <button type="submit" class="kiosk-btn bg-signal-amber/20 text-signal-amber hover:bg-signal-amber/30 transition">Add to return list</button>
-                        </form>
                     </div>
                 @empty
                     <p class="text-sm text-paper/50">No books to show.</p>
