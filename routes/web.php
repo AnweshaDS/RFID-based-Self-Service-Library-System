@@ -58,8 +58,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/patron-verification/report', [\App\Http\Controllers\PatronVerificationReportController::class, 'index'])->name('patron-verification.report');
     Route::get('/patron-verification/report/csv', [\App\Http\Controllers\PatronVerificationReportController::class, 'csv'])->name('patron-verification.report.csv');
     Route::get('/patron-verification/report/print', [\App\Http\Controllers\PatronVerificationReportController::class, 'print'])->name('patron-verification.report.print');
-    Route::get('/patron-verification', [\App\Http\Controllers\PatronVerificationController::class, 'show'])->name('patron-verification');
-    Route::post('/patron-verification', [\App\Http\Controllers\PatronVerificationController::class, 'search'])->name('patron-verification.search');
+    // Koha patron photo, still used by the history, capture and report pages.
     Route::get('/patron-verification/{patronId}/photo', [\App\Http\Controllers\PatronVerificationController::class, 'photo'])->name('patron-verification.photo');
 });
 
