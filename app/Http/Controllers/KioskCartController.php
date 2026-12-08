@@ -5,16 +5,17 @@ namespace App\Http\Controllers;
 use App\Kiosk\Circulation\BorrowAction;
 use App\Kiosk\Circulation\CirculationAction;
 use App\Kiosk\Circulation\ReturnAction;
+use App\Models\PatronVerificationCapture;
 use App\Services\ActivityLogService;
 use App\Services\KioskCartService;
 use App\Services\KohaService;
 use App\Support\CheckoutFormatter;
+use App\Support\PatronCategory;
+use App\Support\VerificationPhotoSaver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Session;
-use App\Support\PatronCategory;
-use App\Models\PatronVerificationCapture;
 
 class KioskCartController extends Controller
 {
@@ -26,22 +27,19 @@ class KioskCartController extends Controller
 
     public function show(string $mode)
     {
-    if (! $patron = Session::get('kiosk_patron')) {
-        return $this->needsLogin();
-    }
+        if (! $patron = Session::get('kiosk_patron')) {
+            return $this->needsLogin();
+        }
 
-    $captureId = Session::get("kiosk_verification_capture_{$mode}");
-
-    return view('kiosk.cart', [
-        'mode' => $mode,
-        'patron' => $patron,
-        'items' => $this->cart->items($mode),
-        'token' => $this->cart->token($mode),
-        'category' => PatronCategory::for($patron['category_code'] ?? null),
-        'onLoan' => count($patron['borrowed_books'] ?? []),
-        'limit' => $this->cart->limit($mode, $patron),
-        'verified' => (bool) $captureId,
-    ]);
+        return view('kiosk.cart', [
+            'mode' => $mode,
+            'patron' => $patron,
+            'items' => $this->cart->items($mode),
+            'token' => $this->cart->token($mode),
+            'category' => PatronCategory::for($patron['category_code'] ?? null),
+            'onLoan' => count($patron['borrowed_books'] ?? []),
+            'limit' => $this->cart->limit($mode, $patron),
+        ]);
     }
 
     public function add(Request $request, string $mode)
@@ -58,10 +56,10 @@ class KioskCartController extends Controller
         $patronId = (string) ($patron['patron_id'] ?? '');
 
         if ($this->cart->has($mode, $barcode)) {
-                        return $this->reject($mode, 'This book is already in your ' . ($mode === 'borrow' ? 'borrow list.' : 'return list.'));
+            return $this->reject($mode, 'This book is already in your ' . ($mode === 'borrow' ? 'borrow list.' : 'return list.'));
         }
 
-                if ($this->cart->isFull($mode, $patron)) {
+        if ($this->cart->isFull($mode, $patron)) {
             return $this->reject($mode, $this->limitMessage($patron));
         }
 
@@ -84,7 +82,7 @@ class KioskCartController extends Controller
         $entry = $this->summarize($item, $patron, $barcode);
         $this->cart->add($mode, $entry);
 
-                return redirect()->route("kiosk.$mode")->with(
+        return redirect()->route("kiosk.$mode")->with(
             'status',
             ($mode === 'borrow' ? 'Added to borrow list: ' : 'Added to return list: ') . $entry['title']
         );
@@ -120,15 +118,18 @@ class KioskCartController extends Controller
         }
 
         $patronId = (string) ($patron['patron_id'] ?? '');
-        $captureId = Session::get("kiosk_verification_capture_{$mode}");
-        $verified = $captureId && PatronVerificationCapture::where('id', $captureId)
-            ->where('patron_id', $patronId)
-            ->where('action', $mode)
-            ->exists();
 
-                if ($mode === 'borrow' && ! $verified) {
-            return $this->reject($mode, 'Please complete the identity verification photo before confirming.');
+        // Borrowing needs an identity photo. It arrives with this request and is saved only now.
+        $photo = null;
+
+        if ($mode === 'borrow') {
+            $photo = VerificationPhotoSaver::decode((string) $request->input('verification_image'));
+
+            if (! $photo) {
+                return $this->reject($mode, 'Please take your identity verification photo before confirming.');
+            }
         }
+
         $lock = Cache::lock("kiosk-confirm-{$patronId}", 180);
 
         if (! $lock->get()) {
@@ -136,32 +137,48 @@ class KioskCartController extends Controller
         }
 
         try {
-	     $limit = $this->cart->limit($mode, $patron);
+            $limit = $this->cart->limit($mode, $patron);
 
             if ($limit !== null && count($this->cart->items($mode)) > $limit) {
                 return $this->reject($mode, $this->limitMessage($patron));
             }
+
+            $capture = null;
+
+            if ($photo) {
+                $capture = VerificationPhotoSaver::save($patron, $mode, $photo, $request->boolean('face_detected', true));
+
+                if (! $capture) {
+                    return $this->reject($mode, 'Could not save the photo. Please try again.');
+                }
+            }
+
             $items = $this->cart->consume($mode, (string) $request->input('cart_token'));
 
             if ($items === null) {
+                VerificationPhotoSaver::discard($capture);
+
                 return $this->reject($mode, 'Your cart is empty or has expired.');
             }
 
             $results = $this->process($this->action($mode), $mode, $patron, $items);
-            $this->attachItemsToCapture((int) $captureId, $patronId, $mode, $results);
+
+            if ($capture) {
+                $this->attachItemsToCapture((int) $capture->id, $patronId, $mode, $results);
+            }
+
             $this->refreshPatron($patron, $mode, $results);
             $this->storeReceipt($mode, $patron, $results);
         } finally {
             $lock->release();
         }
 
-        Session::forget("kiosk_verification_capture_{$mode}");
         return redirect()->route('kiosk.success');
     }
 
     private function process(CirculationAction $action, string $mode, array $patron, array $items): array
     {
-	set_time_limit(180);
+        set_time_limit(180);
         $patronId = (string) ($patron['patron_id'] ?? '');
         $results = [];
 
@@ -199,7 +216,7 @@ class KioskCartController extends Controller
         return $results;
     }
 
-        /** Remember which books this identity photo was taken for, so staff can see them later. */
+    /** Remember which books this identity photo was taken for, so staff can see them later. */
     private function attachItemsToCapture(int $captureId, string $patronId, string $mode, array $results): void
     {
         if ($captureId <= 0) {
@@ -299,7 +316,7 @@ class KioskCartController extends Controller
         return redirect()->route("kiosk.$mode")->withErrors(['barcode' => $message]);
     }
 
-        private function limitMessage(array $patron): string
+    private function limitMessage(array $patron): string
     {
         $category = PatronCategory::for($patron['category_code'] ?? null);
         $onLoan = count($patron['borrowed_books'] ?? []);

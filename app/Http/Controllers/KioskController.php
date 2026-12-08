@@ -276,7 +276,8 @@ public function enterByCardnumber(Request $request)
     ->where('status', 'success')
     ->whereIn('action', ['borrow', 'return', 'renew'])
     ->latest()
-    ->take(10)
+->where('created_at', '>=', now()->subDays(30))
+    ->take(30)
     ->get();
         // Work out the book title for each activity row
         $loanTitles = collect($patron['borrowed_books'] ?? [])

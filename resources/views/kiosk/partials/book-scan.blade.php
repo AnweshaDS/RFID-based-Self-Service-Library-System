@@ -48,7 +48,7 @@
             }
 
             // Scan field hidden: ignore everything except a card switch
-            if (fieldHidden) return;           
+if (fieldHidden || window.kioskScanPaused) return;        
 
 if (data.error) { showError(data.error); return; }
 

@@ -1,6 +1,8 @@
-{{-- Usage: @include('kiosk.partials.verification-capture', ['action' => 'borrow']) --}}
+{{-- Camera for the identity photo, used inside the photo pop-up on the borrow page.
+     The photo stays in the browser; the server saves it when the patron confirms.
+     Usage: @include('kiosk.partials.verification-capture', ['confirmFormId' => 'confirmForm']) --}}
 
-<div class="rounded-2xl bg-paper/8 p-5">
+<div>
     <p class="text-sm font-semibold text-paper">Identity Verification</p>
     <p class="mt-1 text-xs text-paper/60">Please look straight at the camera. This is required to continue.</p>
     <p class="mt-1 text-xs text-paper/60">If you wear a mask, please lower it for the photo. Glasses and head coverings are fine as long as your face is visible.</p>
@@ -21,7 +23,8 @@
         Take photo anyway
     </button>
 
-    <input type="hidden" name="verification_capture_id" id="verification_capture_id" @if(!empty($confirmFormId)) form="{{ $confirmFormId }}" @endif>
+    <input type="hidden" name="verification_image" id="verification_image" form="{{ $confirmFormId ?? 'confirmForm' }}">
+    <input type="hidden" name="face_detected" id="verification_face_detected" value="1" form="{{ $confirmFormId ?? 'confirmForm' }}">
 </div>
 
 <script defer src="{{ asset('vendor/face-api/face-api.min.js') }}"></script>
@@ -34,48 +37,64 @@
         const LIBRARY_WAIT_MS = 8000;     // give up waiting for the face library after this long
         const USE_EXTENDED_DETECTOR = true; // set to false if the stronger detector is too slow on this PC
         const EXTENDED_MIN_FACE_SIZE = 80;  // pixels; a higher number is faster but misses smaller faces
+        const NO_DETECTION_TEXT = 'Automatic face detection is not available. Please press the button to take your photo.';
 
         const video = document.getElementById('verifyFeed');
         const canvas = document.getElementById('verifyCanvas');
         const guide = document.getElementById('verifyGuide');
         const status = document.getElementById('verifyStatus');
-        const hiddenInput = document.getElementById('verification_capture_id');
         const manualBtn = document.getElementById('verifyManualBtn');
+        const imageInput = document.getElementById('verification_image');
+        const faceInput = document.getElementById('verification_face_detected');
 
-        let tinyReady = false;
+        let models = 'loading';   // 'loading' | 'ready' | 'failed'
         let mtcnnReady = false;
+        let active = false;       // true while the pop-up is open
         let captured = false;
         let detecting = false;
         let pollTimer = null;
         let startedAt = null;
+        let stream = null;
         const libraryWaitStart = Date.now();
+
+        function setStatus(text, ok) {
+            status.textContent = text;
+            status.className = 'mt-2 text-sm font-medium ' + (ok ? 'text-green-400' : 'text-paper/80');
+        }
 
         function showManualButton() {
             manualBtn.style.display = 'block';
         }
 
+        // ---- load the face detectors once, in the background ----
+        function modelsFailed() {
+            models = 'failed';
+            if (active && stream && !captured) {
+                setStatus(NO_DETECTION_TEXT);
+                showManualButton();
+            }
+        }
+
+        function modelsLoaded() {
+            models = 'ready';
+            if (active && stream && !captured) {
+                setStatus('Position your face in the oval.');
+                startPolling();
+            }
+            loadExtendedDetector();
+        }
+
         function waitForFaceApi() {
             if (typeof faceapi === 'undefined') {
                 if (Date.now() - libraryWaitStart > LIBRARY_WAIT_MS) {
-                    status.textContent = 'Automatic face detection is not available. Please press the button to take your photo.';
-                    showManualButton();
+                    modelsFailed();
                     return;
                 }
                 setTimeout(waitForFaceApi, 100);
                 return;
             }
 
-            faceapi.nets.tinyFaceDetector.loadFromUri(WEIGHTS_URL)
-                .then(() => {
-                    tinyReady = true;
-                    status.textContent = 'Position your face in the oval.';
-                    startPolling();
-                    loadExtendedDetector();
-                })
-                .catch(() => {
-                    status.textContent = 'Automatic face detection is not available. Please press the button to take your photo.';
-                    showManualButton();
-                });
+            faceapi.nets.tinyFaceDetector.loadFromUri(WEIGHTS_URL).then(modelsLoaded).catch(modelsFailed);
         }
         waitForFaceApi();
 
@@ -87,25 +106,22 @@
                 .catch(() => { /* the fast detector and the button still work */ });
         }
 
-        navigator.mediaDevices.getUserMedia({ video: true })
-            .then(stream => { video.srcObject = stream; })
-            .catch(err => { status.textContent = 'Camera access denied: ' + err.message; });
-
+        // ---- detection loop ----
         function startPolling() {
             if (pollTimer) clearInterval(pollTimer);
 
             pollTimer = setInterval(async () => {
                 // Skip this tick while an earlier detection is still running
-                if (captured || detecting || !tinyReady || video.readyState < 2) return;
+                if (!active || captured || detecting || models !== 'ready' || video.readyState < 2) return;
 
                 if (startedAt === null) startedAt = Date.now();
                 const waited = Date.now() - startedAt;
 
                 if (waited >= EXTENDED_AFTER_MS) {
-                    status.textContent = 'Still looking for your face. Please lower your mask if you wear one.';
+                    setStatus('Still looking for your face. Please lower your mask if you wear one.');
                 }
                 if (waited >= MANUAL_AFTER_MS) {
-                    status.textContent = 'Having trouble? You can take the photo yourself with the button below.';
+                    setStatus('Having trouble? You can take the photo yourself with the button below.');
                     showManualButton();
                 }
 
@@ -113,16 +129,13 @@
                 try {
                     let found = await faceapi.detectSingleFace(video, new faceapi.TinyFaceDetectorOptions());
 
-                    if (!found && mtcnnReady && waited >= EXTENDED_AFTER_MS && !captured) {
+                    if (!found && mtcnnReady && waited >= EXTENDED_AFTER_MS && !captured && active) {
                         found = await faceapi.detectSingleFace(video, new faceapi.MtcnnOptions({ minFaceSize: EXTENDED_MIN_FACE_SIZE }));
                     }
 
-                    // Check again after the wait: another tick, or the button, may have captured already
-                    if (found && !captured) {
-                        captured = true;
-                        clearInterval(pollTimer);
-                        manualBtn.style.display = 'none';
-                        await captureAndSave(true);
+                    // Check again after the wait: the button, or closing the pop-up, may have happened meanwhile
+                    if (found && !captured && active) {
+                        takePhoto(true);
                     }
                 } catch (e) {
                     // ignore a single failed detection tick, keep polling
@@ -132,32 +145,23 @@
             }, POLL_MS);
         }
 
-        manualBtn.addEventListener('click', async function () {
-            if (captured) return;
+        manualBtn.addEventListener('click', function () {
+            if (captured || !active) return;
 
             if (video.readyState < 2) {
-                status.textContent = 'The camera is not ready yet. Please wait a moment and try again.';
+                setStatus('The camera is not ready yet. Please wait a moment and try again.');
                 return;
             }
 
-            captured = true;
-            if (pollTimer) clearInterval(pollTimer);
-            manualBtn.style.display = 'none';
-            await captureAndSave(false);
+            takePhoto(false);
         });
 
-        // After a failed save: show the live camera again and let the patron retry with the button
-        function resetAfterFailure(message) {
-            status.textContent = message;
-            captured = false;
-            video.style.display = '';
-            canvas.style.display = 'none';
-            guide.style.display = '';
-            showManualButton();
-            if (tinyReady) startPolling();
-        }
+        // Freeze the picture and keep it in the form. Nothing is uploaded here.
+        function takePhoto(faceDetected) {
+            captured = true;
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            manualBtn.style.display = 'none';
 
-        async function captureAndSave(faceDetected) {
             canvas.width = video.videoWidth;
             canvas.height = video.videoHeight;
             canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -165,38 +169,53 @@
             video.style.display = 'none';
             canvas.style.display = 'block';
             guide.style.display = 'none';
-            status.textContent = 'Saving verification photo...';
 
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            imageInput.value = canvas.toDataURL('image/jpeg', 0.85);
+            faceInput.value = faceDetected ? '1' : '0';
 
-            try {
-                const response = await fetch("{{ route('kiosk.verification.capture', ['action' => $action]) }}", {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
-                        'Accept': 'application/json',
-                    },
-                    body: JSON.stringify({ image: dataUrl, face_detected: faceDetected }),
-                });
-                const result = await response.json();
-
-                if (response.ok && result.ok) {
-                    hiddenInput.value = result.capture_id;
-                    status.textContent = '✓ Identity photo captured.';
-                    status.className = 'mt-2 text-sm font-medium text-green-400';
-                    document.dispatchEvent(new CustomEvent('verification-captured', { detail: { captureId: result.capture_id } }));
-                    const confirmBtn = document.getElementById('confirmSubmitBtn');
-                    if (confirmBtn) {
-                        confirmBtn.disabled = false;
-                        confirmBtn.style.opacity = '1';
-                    }
-                } else {
-                    resetAfterFailure('Could not save the photo. Please try again.');
-                }
-            } catch (e) {
-                resetAfterFailure('Could not save the photo. Please try again.');
-            }
+            setStatus('\u2713 Identity photo captured.', true);
+            document.dispatchEvent(new CustomEvent('verification-captured'));
         }
+
+        // ---- open / close, called by the pop-up on the page ----
+        function open() {
+            active = true;
+            captured = false;
+            detecting = false;
+            startedAt = null;
+            imageInput.value = '';
+            faceInput.value = '1';
+            video.style.display = '';
+            canvas.style.display = 'none';
+            guide.style.display = '';
+            manualBtn.style.display = 'none';
+            setStatus('Loading camera...');
+
+            navigator.mediaDevices.getUserMedia({ video: true })
+                .then(function (s) {
+                    if (!active) { s.getTracks().forEach(t => t.stop()); return; }
+                    stream = s;
+                    video.srcObject = s;
+
+                    if (models === 'ready') {
+                        setStatus('Position your face in the oval.');
+                        startPolling();
+                    } else if (models === 'failed') {
+                        setStatus(NO_DETECTION_TEXT);
+                        showManualButton();
+                    }
+                })
+                .catch(function (err) { setStatus('Camera access denied: ' + err.message); });
+        }
+
+        function close() {
+            active = false;
+            if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+            if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+            video.srcObject = null;
+            imageInput.value = '';
+        }
+
+        window.kioskPhoto = { open: open, close: close };
     });
 </script>

@@ -35,14 +35,14 @@
             <div class="flex items-center gap-3 rounded-xl bg-paper/10 px-4 py-3">
                 <svg class="h-5 w-5 flex-shrink-0 text-signal-amber" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
                 <div>
-                    <p class="font-display text-xl leading-none">{{ count($patron['borrowed_books']) }}<span class="text-sm text-paper/50"> / {{ $category['max_books'] }}</span></p>
-                    <p class="mt-1 text-xs text-paper/50">Borrowed</p>
+                    <p class="font-display text-xl leading-none">{{ count($patron['borrowed_books']) }}<span class="text-sm text-paper/50"> {{ \Illuminate\Support\Str::plural('book', count($patron['borrowed_books'])) }} borrowed</span></p>
+<p class="mt-1 text-xs text-paper/50">of {{ $category['max_books'] }} allowed</p>
                 </div>
             </div>
             <div class="flex items-center gap-3 rounded-xl bg-paper/10 px-4 py-3">
                 <svg class="h-5 w-5 flex-shrink-0 {{ $dueSoonCount > 0 ? 'text-signal-amber' : 'text-paper/40' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 <div>
-                    <p class="font-display text-xl leading-none {{ $dueSoonCount > 0 ? 'text-signal-amber' : '' }}">{{ $dueSoonCount }}</p>
+                    <p class="font-display text-xl leading-none {{ $dueSoonCount > 0 ? 'text-signal-amber' : '' }}">{{ $dueSoonCount }}<span class="text-sm text-paper/50"> {{ \Illuminate\Support\Str::plural('book', $dueSoonCount) }}</span></p>
                     <p class="mt-1 text-xs text-paper/50">Due soon</p>
                 </div>
             </div>

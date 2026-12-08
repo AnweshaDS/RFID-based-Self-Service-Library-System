@@ -4,7 +4,7 @@
     $t = $isBorrow
         ? [
             'heading' => 'Borrow Books',
-            'intro' => 'Place one book at a time on the reader, or type its barcode. Check your list, then confirm.',
+            'intro' => 'Place one book at a time on the reader. Check your list, then confirm.',
             'list' => 'Books to borrow',
             'empty' => 'No books added yet. Place a book on the reader to add it.',
             'confirm' => 'Confirm Borrowing',
@@ -34,7 +34,7 @@
             <p class="mb-4 rounded-lg bg-catalog-teal/20 px-4 py-2.5 text-sm font-medium text-paper">{{ session('status') }}</p>
         @endif
 
-                @if (! $isBorrow && empty($patron['borrowed_books']) && count($items) === 0)
+        @if (! $isBorrow && empty($patron['borrowed_books']) && count($items) === 0)
             <p style="margin:40px 0 24px; text-align:center; font-size:22px; font-weight:600; color:#ffffff;">
                 You have no borrowed books.
             </p>
@@ -60,8 +60,7 @@
             </div>
         @endif
 
-                       @php
-            $showField = count($items) === 0;
+        @php
             $canAdd = $isBorrow
                 ? true
                 : collect($patron['borrowed_books'])->contains(
@@ -71,12 +70,12 @@
         @if ($canAdd)
         <form method="POST" action="{{ route("kiosk.$mode.lookup") }}" style="margin-top:20px;">
             @csrf
-                        <div id="scan-field">
-                <x-kiosk-input name="barcode" id="barcode" placeholder="Scan the book tag or type its barcode" autofocus required />
+            <div id="scan-field">
+                <x-kiosk-input name="barcode" id="barcode" placeholder="Place the book on the reader" readonly />
             </div>
-            
         </form>
         @endif
+
         <p class="mt-8 text-xs font-semibold uppercase tracking-wide text-paper/50">
             {{ $t['list'] }} ({{ count($items) }})
         </p>
@@ -112,25 +111,21 @@
             @endforelse
         </div>
 
-                @if (count($items) > 0)
-                        @if (! $isBorrow)
-                {{-- No identity photo is needed for returns --}}
-            @elseif (! $verified)
-                @include('kiosk.partials.verification-capture', ['action' => $mode, 'confirmFormId' => 'confirmForm'])
-            @else                <div class="rounded-xl bg-catalog-teal/15 border border-catalog-teal/30 px-4 py-3 text-sm text-catalog-teal font-medium mt-4">
-                    ✓ Identity verification photo captured for this visit.
-                </div>
-            @endif
-
+        @if (count($items) > 0)
             <div style="margin-top:24px; display:flex; gap:12px;">
                 <form method="POST" action="{{ route("kiosk.$mode.confirm.store") }}" id="confirmForm" style="flex:1;"
                       onsubmit="this.querySelector('button').disabled = true; document.getElementById('processing').style.display = 'flex';">
                     @csrf
                     <input type="hidden" name="cart_token" value="{{ $token }}">
-                                       <button type="button" id="confirmSubmitBtn" class="kiosk-btn" onclick="document.getElementById('confirmModal').style.display = 'flex';" @unless($verified || ! $isBorrow) disabled @endunless
-                            style="width:100%; background:#E4A72E; color:#16233E; padding:14px 24px; font-size:16px; opacity:{{ ($verified || ! $isBorrow) ? '1' : '0.5' }};">
+                    <button type="button" id="confirmSubmitBtn" class="kiosk-btn" onclick="openConfirm()"
+                            style="width:100%; background:#E4A72E; color:#16233E; padding:14px 24px; font-size:16px;">
                         {{ $t['confirm'] }} ({{ count($items) }})
                     </button>
+                    @if ($isBorrow)
+                        <p style="margin:10px 0 0; font-size:13px; text-align:center; color:rgba(246,247,245,0.75);">
+                            Your photo will be taken for identity verification if you proceed.
+                        </p>
+                    @endif
                 </form>
                 <form method="POST" action="{{ route("kiosk.$mode.clear") }}">
                     @csrf
@@ -140,11 +135,11 @@
                 </form>
             </div>
         @endif
-        
+
         @if (! $isBorrow)
-                        <p class="mt-8 text-xs font-semibold uppercase tracking-wide text-paper/50">Remaining Borrowed Books</p>
+            <p class="mt-8 text-xs font-semibold uppercase tracking-wide text-paper/50">Remaining Borrowed Books</p>
             <div class="mt-3 space-y-2">
-                                @php
+                @php
                     $returnable = collect($patron['borrowed_books'])->reject(
                         fn ($b) => empty($b['barcode']) || $b['barcode'] === 'N/A' || in_array(strtolower($b['barcode']), $inCart, true)
                     );
@@ -161,7 +156,7 @@
                             <button type="submit" class="kiosk-btn bg-signal-amber/20 text-signal-amber hover:bg-signal-amber/30 transition">Add to return list</button>
                         </form>
                     </div>
-                                @empty
+                @empty
                     <p class="text-sm text-paper/50">No books to show.</p>
                 @endforelse
             </div>
@@ -169,30 +164,92 @@
         @endif
     </div>
 
-        <div id="confirmModal" style="display:none; position:fixed; inset:0; z-index:99998; background:rgba(10,18,36,0.85); align-items:center; justify-content:center; padding:24px;">
-        <div style="position:relative; width:100%; max-width:440px; background:#16233E; border:1px solid rgba(246,247,245,0.25); border-radius:20px; padding:40px 28px 28px; text-align:center; color:#F6F7F5;">
-            <button type="button" aria-label="Close" onclick="closeConfirmModal()"
-                    style="position:absolute; top:10px; right:10px; width:48px; height:48px; border:none; border-radius:12px; background:transparent; color:#F6F7F5; font-size:32px; line-height:1; cursor:pointer;">&times;</button>
-            <p style="margin:0; font-size:24px; font-weight:700; color:#ffffff;">
-                {{ $isBorrow ? 'Ready to borrow' : 'Ready to return' }} {{ count($items) }} {{ \Illuminate\Support\Str::plural('book', count($items)) }}?
-            </p>
-            <p style="margin:12px 0 0; font-size:16px; color:rgba(246,247,245,0.85);">
-                Confirm to complete the transaction, or Cancel to make changes
-            </p>
-            <div style="margin-top:28px; display:flex; gap:12px;">
-                <button type="button" onclick="closeConfirmModal()" class="kiosk-btn"
-                        style="flex:1; border:1px solid rgba(246,247,245,0.35); color:#F6F7F5; background:transparent; padding:14px 22px; font-size:16px;">Cancel</button>
-                <button type="button" onclick="submitConfirm()" class="kiosk-btn"
-                        style="flex:1; background:#E4A72E; color:#16233E; padding:14px 22px; font-size:16px; font-weight:700;">Confirm</button>
+    @if ($isBorrow)
+        {{-- Photo pop-up: camera, then a final Confirm that stays disabled until a photo is captured --}}
+        <div id="photoModal" style="display:none; position:fixed; inset:0; z-index:99998; background:rgba(10,18,36,0.92); align-items:center; justify-content:center; padding:16px; overflow-y:auto;">
+            <div style="position:relative; width:100%; max-width:520px; margin:auto; background:#16233E; border:1px solid rgba(246,247,245,0.25); border-radius:20px; padding:36px 24px 24px; color:#F6F7F5;">
+                <button type="button" aria-label="Close" onclick="closeConfirmModal()"
+                        style="position:absolute; top:10px; right:10px; width:48px; height:48px; border:none; border-radius:12px; background:transparent; color:#F6F7F5; font-size:32px; line-height:1; cursor:pointer;">&times;</button>
+                <p style="margin:0 0 14px; font-size:22px; font-weight:700; color:#ffffff;">
+                    Ready to borrow {{ count($items) }} {{ \Illuminate\Support\Str::plural('book', count($items)) }}?
+                </p>
+
+                @include('kiosk.partials.verification-capture', ['confirmFormId' => 'confirmForm'])
+
+                <div style="margin-top:20px; display:flex; gap:12px;">
+                    <button type="button" onclick="closeConfirmModal()" class="kiosk-btn"
+                            style="flex:1; border:1px solid rgba(246,247,245,0.35); color:#F6F7F5; background:transparent; padding:14px 22px; font-size:16px;">Cancel</button>
+                    <button type="button" id="finalConfirmBtn" onclick="submitConfirm()" class="kiosk-btn" disabled
+                            style="flex:1; background:#E4A72E; color:#16233E; padding:14px 22px; font-size:16px; font-weight:700; opacity:0.5;">Confirm</button>
+                </div>
             </div>
         </div>
-    </div>
+    @else
+        <div id="confirmModal" style="display:none; position:fixed; inset:0; z-index:99998; background:rgba(10,18,36,0.85); align-items:center; justify-content:center; padding:24px;">
+            <div style="position:relative; width:100%; max-width:440px; background:#16233E; border:1px solid rgba(246,247,245,0.25); border-radius:20px; padding:40px 28px 28px; text-align:center; color:#F6F7F5;">
+                <button type="button" aria-label="Close" onclick="closeConfirmModal()"
+                        style="position:absolute; top:10px; right:10px; width:48px; height:48px; border:none; border-radius:12px; background:transparent; color:#F6F7F5; font-size:32px; line-height:1; cursor:pointer;">&times;</button>
+                <p style="margin:0; font-size:24px; font-weight:700; color:#ffffff;">
+                    Ready to return {{ count($items) }} {{ \Illuminate\Support\Str::plural('book', count($items)) }}?
+                </p>
+                <p style="margin:12px 0 0; font-size:16px; color:rgba(246,247,245,0.85);">
+                    Confirm to complete the transaction, or Cancel to make changes
+                </p>
+                <div style="margin-top:28px; display:flex; gap:12px;">
+                    <button type="button" onclick="closeConfirmModal()" class="kiosk-btn"
+                            style="flex:1; border:1px solid rgba(246,247,245,0.35); color:#F6F7F5; background:transparent; padding:14px 22px; font-size:16px;">Cancel</button>
+                    <button type="button" onclick="submitConfirm()" class="kiosk-btn"
+                            style="flex:1; background:#E4A72E; color:#16233E; padding:14px 22px; font-size:16px; font-weight:700;">Confirm</button>
+                </div>
+            </div>
+        </div>
+    @endif
+
     <script>
-        function closeConfirmModal() { document.getElementById('confirmModal').style.display = 'none'; }
+        var IS_BORROW = @json($isBorrow);
+
+        function openConfirm() {
+            if (IS_BORROW) {
+                // Stop the book-scan poller from adding a book (and leaving the page) while the camera is open
+                window.kioskScanPaused = true;
+                var b = document.getElementById('finalConfirmBtn');
+                b.disabled = true;
+                b.style.opacity = '0.5';
+                document.getElementById('photoModal').style.display = 'flex';
+                if (window.kioskPhoto) window.kioskPhoto.open();
+            } else {
+                document.getElementById('confirmModal').style.display = 'flex';
+            }
+        }
+
+        function closeConfirmModal() {
+            var photo = document.getElementById('photoModal');
+            if (photo) {
+                photo.style.display = 'none';
+                if (window.kioskPhoto) window.kioskPhoto.close();
+            }
+            var confirmBox = document.getElementById('confirmModal');
+            if (confirmBox) confirmBox.style.display = 'none';
+            window.kioskScanPaused = false;
+        }
+
         function submitConfirm() {
-            closeConfirmModal();
+            if (IS_BORROW) {
+                var img = document.getElementById('verification_image');
+                if (!img || img.value === '') return;   // no photo yet
+            } else {
+                closeConfirmModal();
+            }
             document.getElementById('confirmForm').requestSubmit();
         }
+
+        document.addEventListener('verification-captured', function () {
+            var b = document.getElementById('finalConfirmBtn');
+            if (b) {
+                b.disabled = false;
+                b.style.opacity = '1';
+            }
+        });
     </script>
 
     <div id="processing" style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(10,18,36,0.92); align-items:center; justify-content:center; text-align:center; color:#F6F7F5;">
